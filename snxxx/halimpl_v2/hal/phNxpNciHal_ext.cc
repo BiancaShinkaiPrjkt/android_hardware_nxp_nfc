@@ -44,7 +44,7 @@
 #define NXP_EN_SN330U 1
 #define NXP_NDEF_TAG_EMULATION_LOGICAL_CHANNEL 5
 #define NFC_NXP_MW_ANDROID_VER (17U)  /* Android version used by NFC MW */
-#define NFC_NXP_MW_VERSION_MAJ (0x06) /* MW Major Version */
+#define NFC_NXP_MW_VERSION_MAJ (0x07) /* MW Major Version */
 #define NFC_NXP_MW_VERSION_MIN (0x00) /* MW Minor Version */
 #define NFC_NXP_MW_CUSTOMER_ID (0x00) /* MW Customer Id */
 #define NFC_NXP_MW_RC_VERSION (0x00)  /* MW RC Version */
@@ -554,7 +554,7 @@ static NFCSTATUS phNxpNciHal_ext_process_nfc_init_rsp(uint8_t* p_ntf,
                                                       uint16_t* p_len) {
   NFCSTATUS status = NFCSTATUS_SUCCESS;
   bool is_abort_req = false;
-  char vendorName = 'N';
+  const char vendorName = 'N';
   char result[15];
   uint8_t rfFileVer[2] = {0x00};
 
@@ -602,8 +602,9 @@ static NFCSTATUS phNxpNciHal_ext_process_nfc_init_rsp(uint8_t* p_ntf,
       }
       NXPLOG_NCIHAL_D("CORE_RESET_NTF NCI2.0 reason CORE_RESET_CMD received !");
       nxpncihal_ctrl.nci_info.nci_version = p_ntf[5];
-      if (nxpncihal_ctrl.halStatus == HAL_STATUS_CLOSE)
+      if (nxpncihal_ctrl.halStatus == HAL_STATUS_CLOSE) {
         phNxpNciHal_configFeatureList(p_ntf, *p_len);
+      }
       const int len = p_ntf[2] + 2; /*include 2 byte header*/
       if (len != *p_len - 1) {
         android_errorWriteLog(0x534e4554, "121263487");
@@ -615,8 +616,9 @@ static NFCSTATUS phNxpNciHal_ext_process_nfc_init_rsp(uint8_t* p_ntf,
       NXPLOG_NCIHAL_D("NxpNci> FW Version: %x.%x.%x", p_ntf[len - 2],
                       p_ntf[len - 1], p_ntf[len]);
       long retlen = 0;
-      bool isfound = GetNxpByteArrayValue(NAME_NXP_RF_FILE_VERSION_INFO,
-             reinterpret_cast<char*>(rfFileVer), sizeof(rfFileVer), &retlen);
+      const bool isfound = GetNxpByteArrayValue(
+          NAME_NXP_RF_FILE_VERSION_INFO, reinterpret_cast<char*>(rfFileVer),
+          sizeof(rfFileVer), &retlen);
       if ((!isfound) || (retlen != 0x02)) {
         NXPLOG_NCIHAL_E("%s NXP_RF_FILE_VERSION_INFO not found. retlen %ld", __func__, retlen);
       }
@@ -626,8 +628,7 @@ static NFCSTATUS phNxpNciHal_ext_process_nfc_init_rsp(uint8_t* p_ntf,
       phNxpNciHal_setVendorProp("nfc.fw.ver", result);
     } else {
       if ((p_ntf[3] == CORE_RESET_TRIGGER_TYPE_WATCHDOG_RESET ||
-           p_ntf[3] == CORE_RESET_TRIGGER_TYPE_FW_ASSERT ||
-           p_ntf[3] == CORE_RESET_TRIGGER_TYPE_POWERED_ON) ||
+           p_ntf[3] == CORE_RESET_TRIGGER_TYPE_FW_ASSERT) ||
           ((p_ntf[3] == CORE_RESET_TRIGGER_TYPE_UNRECOVERABLE_ERROR) &&
            (p_ntf[4] == CORE_RESET_TRIGGER_TYPE_WATCHDOG_RESET ||
             p_ntf[4] == CORE_RESET_TRIGGER_TYPE_FW_ASSERT))) {
@@ -1389,13 +1390,8 @@ NFCSTATUS request_EEPROM(phNxpNci_EEPROM_info_t* mEEPROM_info) {
   };
 
   set_cfg_cmd_len = sizeof(set_cfg_cmd_hdr) + fieldLen;
-  set_cfg_eeprom = static_cast<uint8_t*>(malloc(set_cfg_cmd_len));
-  if (set_cfg_eeprom == NULL) {
-    ALOGE("memory allocation failed");
-    return status;
-  }
-  base_addr = set_cfg_eeprom;
-  memset(set_cfg_eeprom, 0, set_cfg_cmd_len);
+  std::vector<uint8_t> set_cfg_eeprom_vec(set_cfg_cmd_len, 0);
+  set_cfg_eeprom = set_cfg_eeprom_vec.data();
   memcpy(set_cfg_eeprom, set_cfg_cmd_hdr, sizeof(set_cfg_cmd_hdr));
 
 retryget:
@@ -1463,11 +1459,6 @@ retryget:
     ALOGE("Get Cfg Retry cnt=%x", retry_cnt);
     goto retryget;
   }
-
-  if (base_addr != NULL) {
-    free(base_addr);
-    base_addr = NULL;
-  }
   return status;
 }
 
@@ -1506,8 +1497,9 @@ NFCSTATUS phNxpNciHal_enableDefaultUICC2SWPline(uint8_t uicc2_sel) {
     p_data[LEN_INDEX] += 4;
     p_data[PARAM_INDEX] += 1;
   }
-  if (p_data[PARAM_INDEX] > 0x00)
+  if (p_data[PARAM_INDEX] > 0x00) {
     status = phNxpNciHal_send_ext_cmd(p - p_data, p_data, &rsp_len, rsp);
+  }
   return status;
 }
 
@@ -1805,7 +1797,7 @@ static bool phNxpNciHal_update_core_reset_ntf_prop() {
 *******************************************************************************/
 void phNxpNciHal_ext_check_unrecoverable_errors(uint8_t* p_ntf,
                                                 uint16_t p_len) {
-  uint8_t reason_code = 0;
+  const uint8_t reason_code = 0;
   if (p_len == 5 && p_ntf[0] == 0x62 && p_ntf[1] == 0x02 && p_ntf[2] == 0x02 &&
       (p_ntf[3] == NCI_ROUTE_ESE_ID || p_ntf[3] == NCI_ROUTE_EUICC1_ID ||
        p_ntf[3] == NCI_ROUTE_EUICC2_ID) &&
@@ -1854,8 +1846,8 @@ static NFCSTATUS phNxpNciHal_ext_check_rf_queue_full_error(uint8_t* p_ntf,
       return NFCSTATUS_SUCCESS;
     }
     // Parse all TLVS
-    uint8_t tag = p_ntf[index++];
-    uint8_t len = p_ntf[index++];
+    const uint8_t tag = p_ntf[index++];
+    const uint8_t len = p_ntf[index++];
     uint8_t* value = p_ntf + index;
     if (index + len > *p_len) {
       // Make sure value length is valid

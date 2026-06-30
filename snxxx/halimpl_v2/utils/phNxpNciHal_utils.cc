@@ -72,7 +72,7 @@ int listDestroy(struct listHead* pList) {
     bListNotEmpty = listGetAndRemoveNext(pList, NULL);
   }
 
-  if (pthread_mutex_destroy(&pList->mutex) == -1) {
+  if (pthread_mutex_destroy(&pList->mutex) != 0) {
     NXPLOG_NCIHAL_E("Mutex destruction failed (errno=0x%08x)", errno);
     return 0;
   }
@@ -636,6 +636,15 @@ void phNxpNciHal_emergency_recovery(uint8_t status) {
       NXPLOG_NCIHAL_E("abort()");
       abort();
     } break;
+    case CORE_RESET_TRIGGER_TYPE_POWERED_ON: {
+      if (nxpncihal_ctrl.halStatus != HAL_STATUS_CLOSE &&
+          nxpncihal_ctrl.power_reset_triggered == false) {
+        phNxpNciHal_decodeGpioStatus();
+        NXPLOG_NCIHAL_E("abort()");
+        phNxpExtn_HandleHalEvent(NFCC_HAL_FATAL_ERR_CODE);
+        abort();
+      }
+    } break;
     default:
       NXPLOG_NCIHAL_E("%s: Core reset with Invalid status : %d ", __func__,
                       status);
@@ -656,8 +665,6 @@ void phNxpNciHal_emergency_recovery(uint8_t status) {
 *******************************************************************************/
 void phNxpNciHal_Memcpy(void* pDest, size_t destSize, const void* pSrc,
                         size_t srcSize) {
-  NXPLOG_NCIHAL_D("%s Enter srcSize:%zu, destSize:%zu", __func__, srcSize,
-                  destSize);
   if (srcSize > destSize) {
     srcSize = destSize;  // Truncate to avoid over flow
     NXPLOG_NCIHAL_E("%s Truncated length to avoid over flow ", __func__);

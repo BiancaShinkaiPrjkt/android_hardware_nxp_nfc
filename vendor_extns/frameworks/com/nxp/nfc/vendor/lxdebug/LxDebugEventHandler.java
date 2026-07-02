@@ -1,21 +1,22 @@
 /*
- * Copyright (C) 2025 The Android Open Source Project
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+ *  The original Work has been changed by NXP.
  *
- *      http://www.apache.org/licenses/LICENSE-2.0
+ *  Copyright 2025 NXP
  *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *  http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
  */
-
-// The original Work has been changed by NXP.
-// Copyright 2025 NXP
 
 package com.nxp.nfc.vendor.lxdebug;
 
@@ -23,21 +24,18 @@ import android.annotation.IntDef;
 import android.content.Context;
 import android.content.Intent;
 import android.nfc.NfcAdapter;
-
 import com.nxp.nfc.INxpNfcNtfHandler;
 import com.nxp.nfc.INxpOEMCallbacks;
 import com.nxp.nfc.NxpNfcConstants;
 import com.nxp.nfc.NxpNfcLogger;
 import com.nxp.nfc.core.NfcOperations;
 import com.nxp.nfc.core.NxpNciPacketHandler;
-
 import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.Timer;
 import java.util.TimerTask;
 import java.util.concurrent.Executors;
-
 
 /**
  * This class is responsible to control lxdebug features
@@ -744,7 +742,7 @@ public class LxDebugEventHandler implements INxpNfcNtfHandler, INxpOEMCallbacks 
      *          0x00 - success
      *          0x01 - NFC is not initialized
      *          0x03 - NFCC command failed
-     *          0xFF - Service Unavialable
+     *          0xFF - Service Unavailable
      */
     @Deprecated
     public @FdErrorCode int enableDebugNtf(byte fieldValue) {
@@ -767,7 +765,7 @@ public class LxDebugEventHandler implements INxpNfcNtfHandler, INxpOEMCallbacks 
      *          0x03 - NFCC command failed
      *          0x04 - Invalid argument In case of fieldValue
      *                 is not 2 bytes.
-     *          0xFF - Service Unavialable
+     *          0xFF - Service Unavailable
      */
     public @FdErrorCode int enableDebugNtf(byte[] fieldValue) {
         NxpNfcLogger.d(TAG, "Entry enableDebugNtf");

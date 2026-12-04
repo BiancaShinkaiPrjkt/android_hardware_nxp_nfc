@@ -34,6 +34,9 @@
 #include <phTmlNfc.h>
 #include <sys/stat.h>
 
+#include <cctype>
+#include <cstring>
+
 #include "NciDiscoveryCommandBuilder.h"
 #include "NfccTransportFactory.h"
 #include "NxpNfcThreadMutex.h"
@@ -85,6 +88,7 @@ static uint8_t fw_download_success = 0;
 static uint8_t config_access = false;
 static uint8_t config_success = true;
 static bool sIsHalOpenErrorRecovery = false;
+static bool s_last_static_uid_active = false;
 NfcHalThreadMutex sHalFnLock;
 
 /* NCI HAL Control structure */
@@ -1004,6 +1008,7 @@ int phNxpNciHal_open(nfc_stack_callback_t* p_cback,
     phNxpNciHal_open_complete(wConfigStatus);
     return wConfigStatus;
   } else if (nxpncihal_ctrl.halStatus == HAL_STATUS_CLOSE) {
+    s_last_static_uid_active = false;
     PhNxpEventLogger::GetInstance().Initialize();
     memset(&nxpncihal_ctrl, 0x00, sizeof(nxpncihal_ctrl));
     nxpncihal_ctrl.p_nfc_stack_cback = p_cback;
@@ -1143,6 +1148,93 @@ static void phNxpNciHal_open_complete(NFCSTATUS status) {
   return;
 }
 
+static bool parse_hex_bytes(const char* hex, uint8_t* out, size_t max_len,
+                            size_t* out_len) {
+  if (hex == nullptr || out == nullptr || out_len == nullptr) {
+    return false;
+  }
+  size_t len = strlen(hex);
+  if (len == 0 || (len % 2) != 0 || (len / 2) > max_len) {
+    return false;
+  }
+  for (size_t i = 0; i < len; i += 2) {
+    unsigned char hi = static_cast<unsigned char>(hex[i]);
+    unsigned char lo = static_cast<unsigned char>(hex[i + 1]);
+    if (!std::isxdigit(hi) || !std::isxdigit(lo)) {
+      return false;
+    }
+    auto hex_val = [](unsigned char c) -> uint8_t {
+      if (c >= '0' && c <= '9') return static_cast<uint8_t>(c - '0');
+      if (c >= 'a' && c <= 'f') return static_cast<uint8_t>(c - 'a' + 10);
+      return static_cast<uint8_t>(c - 'A' + 10);
+    };
+    out[i / 2] = static_cast<uint8_t>((hex_val(hi) << 4) | hex_val(lo));
+  }
+  *out_len = len / 2;
+  return true;
+}
+
+static void phNxpNciHal_apply_static_uid() {
+  if (nxpncihal_ctrl.halStatus != HAL_STATUS_OPEN) {
+    return;
+  }
+
+  char uid_prop[PROPERTY_VALUE_MAX] = {0};
+  uint8_t uid_bytes[10] = {0};
+  size_t uid_len = 0;
+  int uid_str_len = property_get("persist.nfc.ce_uid", uid_prop, "");
+  bool valid_uid =
+      (uid_str_len == 8 || uid_str_len == 14 || uid_str_len == 20) &&
+      parse_hex_bytes(uid_prop, uid_bytes, sizeof(uid_bytes), &uid_len) &&
+      (uid_len == 4 || uid_len == 7 || uid_len == 10);
+
+  if (valid_uid) {
+    char sak_prop[PROPERTY_VALUE_MAX] = {0};
+    uint8_t sak_byte = 0;
+    size_t sak_len = 0;
+    int sak_str_len = property_get("persist.nfc.ce_sak", sak_prop, "");
+    bool has_sak = (sak_str_len == 2) &&
+                   parse_hex_bytes(sak_prop, &sak_byte, 1, &sak_len) &&
+                   (sak_len == 1);
+
+    uint8_t cmd[20] = {0};
+    size_t idx = 0;
+    cmd[idx++] = 0x20;
+    cmd[idx++] = 0x02;
+    cmd[idx++] = 0x00;
+    cmd[idx++] = has_sak ? 0x02 : 0x01;
+    cmd[idx++] = 0x33;
+    cmd[idx++] = static_cast<uint8_t>(uid_len);
+    memcpy(&cmd[idx], uid_bytes, uid_len);
+    idx += uid_len;
+    if (has_sak) {
+      cmd[idx++] = 0x32;
+      cmd[idx++] = 0x01;
+      cmd[idx++] = sak_byte;
+    }
+    cmd[2] = static_cast<uint8_t>(idx - 3);
+
+    CONCURRENCY_LOCK();
+    NFCSTATUS status =
+        phNxpNciHal_send_ext_cmd(static_cast<uint16_t>(idx), cmd);
+    CONCURRENCY_UNLOCK();
+    NXPLOG_NCIHAL_D(
+        "%s: applied static CE UID (%zu bytes, has_sak=%d, status=0x%02x)",
+        __func__, uid_len, has_sak ? 1 : 0, status);
+    s_last_static_uid_active = true;
+  } else if (s_last_static_uid_active) {
+    uint8_t revert_cmd[] = {0x20, 0x02, 0x06, 0x02, 0x33,
+                            0x00, 0x32, 0x01, 0x60};
+    CONCURRENCY_LOCK();
+    NFCSTATUS status =
+        phNxpNciHal_send_ext_cmd(sizeof(revert_cmd), revert_cmd);
+    CONCURRENCY_UNLOCK();
+    NXPLOG_NCIHAL_D("%s: restored random CE UID (status=0x%02x)", __func__,
+                    status);
+    s_last_static_uid_active = false;
+  }
+}
+
 /******************************************************************************
  * Function         phNxpNciHal_write
  *
@@ -1164,6 +1256,9 @@ int phNxpNciHal_write(uint16_t data_len, const uint8_t* p_data) {
     return phNxpNciHal_handleVendorSpecificCommand(data_len, p_data);
   } else if (p_data[NCI_GID_INDEX] == NCI_RF_DISC_COMMD_GID &&
              p_data[NCI_OID_INDEX] == NCI_RF_DISC_COMMAND_OID) {
+    if (data_len >= 4 && p_data[0] == 0x21 && p_data[1] == 0x03) {
+      phNxpNciHal_apply_static_uid();
+    }
     NciDiscoveryCommandBuilderInstance.setDiscoveryCommand(data_len, p_data);
     if (isObserveModeEnabled()) {
       vector<uint8_t> v_data =
@@ -1624,6 +1719,7 @@ NFCSTATUS phNxpNciHal_enableTmlRead() {
  ******************************************************************************/
 int phNxpNciHal_core_initialized(uint16_t core_init_rsp_params_len,
                                  uint8_t* p_core_init_rsp_params) {
+  s_last_static_uid_active = false;
   NFCSTATUS status = NFCSTATUS_SUCCESS;
   uint8_t* buffer = NULL;
   uint8_t isfound = 0;
